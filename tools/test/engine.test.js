@@ -32,7 +32,7 @@ for (const lv of ['easy', 'medium', 'hard', 'extreme']) {
 console.log('generation', times);
 
 // Grader soundness: patch place() indirectly — run grade on a puzzle whose
-// state we can compare. We re-implement: grade solves fully when tier<4; the
+// state we can compare. We re-implement: grade solves fully when tier<5; the
 // result must equal the backtracking solution.
 {
   const r2 = S.mulberry32(99); let checked = 0;
@@ -47,7 +47,7 @@ console.log('generation', times);
       vals[h.i] = h.d; steps++;
     }
     const gr = S.grade(p);
-    if (gr.tier < 4) { ok(gr.solved, 'tier<4 but unsolved'); checked++; }
+    if (gr.tier < 5) { ok(gr.solved, "tier<5 but unsolved"); checked++; }
   }
   console.log('grader solved', checked, 'puzzles by logic');
 }

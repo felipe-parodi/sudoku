@@ -117,14 +117,17 @@
   /* ---------- human-style logical solver ----------
      Applies techniques cheapest-first and records the hardest one needed.
      tier 1 singles · tier 2 locked candidates, pairs, triples ·
-     tier 3 fish, wings, quads · tier 4 stuck (needs chains/guessing). */
+     tier 3 fish, wings, quads · tier 4 chains (x-chain, xy-chain) ·
+     tier 5 stuck (needs forcing nets/guessing). */
   const TIER = {
     'naked single': 1, 'hidden single': 1,
     'pointing': 2, 'claiming': 2, 'naked pair': 2, 'hidden pair': 2,
     'naked triple': 2, 'hidden triple': 2,
     'x-wing': 3, 'swordfish': 3, 'xy-wing': 3, 'xyz-wing': 3,
     'naked quad': 3, 'hidden quad': 3, 'jellyfish': 3,
+    'x-chain': 4, 'xy-chain': 4,
   };
+  const ADVANCED = Object.keys(TIER).filter(t => TIER[t] >= 3);
 
   function makeState(grid) {
     const g = Array.from(grid);
@@ -325,12 +328,92 @@
     return null;
   }
 
+
+  /* Chains, kept short enough for a person to trace (≤ MAX_LINKS links).
+     x-chain: one digit, alternating strong (only two spots in a unit) and weak
+     (the two cells see each other) links, starting and ending strong: one end
+     must hold the digit, so any cell seeing both ends can't. Covers skyscraper,
+     2-string kite, turbot fish. Implications hold along any such walk, so a
+     BFS over (cell, parity) is sound even if a path revisits a cell. */
+  const MAX_LINKS = 9;
+  function xChain(st) {
+    for (let d = 1; d <= 9; d++) {
+      const b = bit(d);
+      const cs = []; for (let i = 0; i < 81; i++) if (st.cand[i] & b) cs.push(i);
+      if (cs.length < 4) continue;
+      const strong = {}; for (const i of cs) strong[i] = [];
+      for (let u = 0; u < 27; u++) {
+        const c = UNITS[u].filter(i => st.cand[i] & b);
+        if (c.length === 2) { strong[c[0]].push(c[1]); strong[c[1]].push(c[0]); }
+      }
+      for (const s of cs) {
+        if (!strong[s].length) continue;
+        // state key: cell*2 + (1 = just arrived via strong link)
+        const seen = new Set([s * 2]); let frontier = [[s, 0]];
+        for (let len = 1; len <= MAX_LINKS && frontier.length; len++) {
+          const next = [];
+          for (const [c] of frontier) {
+            const viaStrong = len % 2 === 1;
+            const nbrs = viaStrong ? strong[c] : cs.filter(j => sees(c, j));
+            for (const j of nbrs) {
+              const k = j * 2 + (viaStrong ? 1 : 0);
+              if (seen.has(k)) continue; seen.add(k); next.push([j]);
+              if (viaStrong && len >= 3 && j !== s) {
+                const victims = cs.filter(v => v !== s && v !== j && sees(v, s) && sees(v, j));
+                if (eliminate(st, victims, b)) return 'x-chain';
+              }
+            }
+          }
+          frontier = next;
+        }
+      }
+    }
+    return null;
+  }
+
+  /* xy-chain: bivalue cells linked by a shared digit. If the start isn't z,
+     the chain forces the end to be z — so cells seeing both ends lose z.
+     (xy-wing is the 3-cell case and is tried first.) */
+  function xyChain(st) {
+    const bv = []; for (let i = 0; i < 81; i++) if (!st.g[i] && pc(st.cand[i]) === 2) bv.push(i);
+    if (bv.length < 4) return null;
+    const nb = {}; for (const i of bv) nb[i] = bv.filter(j => sees(i, j));
+    for (const s of bv) {
+      for (const z of digitsOf(st.cand[s])) {
+        const zb = bit(z);
+        const y0 = lowDigit(st.cand[s] & ~zb);
+        // state: (cell, digit that's true there), assuming s != z
+        const seen = new Set([s * 10 + y0]); let frontier = [[s, y0]];
+        for (let n = 2; n <= Math.ceil(MAX_LINKS / 2) + 1 && frontier.length; n++) {
+          const next = [];
+          for (const [c, v] of frontier) {
+            const vb = bit(v);
+            for (const j of nb[c]) {
+              if (!(st.cand[j] & vb)) continue;
+              const w = lowDigit(st.cand[j] & ~vb);
+              const k = j * 10 + w;
+              if (seen.has(k)) continue; seen.add(k); next.push([j, w]);
+              if (w === z && j !== s && n >= 3) {
+                const victims = [];
+                for (let i = 0; i < 81; i++) if (i !== s && i !== j && (st.cand[i] & zb) && sees(i, s) && sees(i, j)) victims.push(i);
+                if (eliminate(st, victims, zb)) return 'xy-chain';
+              }
+            }
+          }
+          frontier = next;
+        }
+      }
+    }
+    return null;
+  }
+
   const ELIMINATORS = [
     lockedCandidates,
     st => nakedSubset(st, 2), st => hiddenSubset(st, 2),
     st => nakedSubset(st, 3), st => hiddenSubset(st, 3),
     st => fish(st, 2), xyWing, xyzWing, st => fish(st, 3),
     st => nakedSubset(st, 4), st => hiddenSubset(st, 4), st => fish(st, 4),
+    xChain, xyChain,
   ];
 
   function grade(grid, opts = {}) {
@@ -342,33 +425,36 @@
       if (st.g.every(Boolean)) break;
       const s = opts.scanOnly ? findHiddenSingle(st) : (findNakedSingle(st) || findHiddenSingle(st));
       if (s) { place(st, s.i, s.d); note(s.unit < 0 ? 'naked single' : 'hidden single'); continue; }
-      if (opts.scanOnly) { tier = 4; break; }
+      if (opts.scanOnly) { tier = 5; break; }
       let t = null;
       for (const f of ELIMINATORS) { t = f(st); if (t) break; }
       if (t) { note(t); continue; }
-      tier = 4; break;
+      tier = 5; break;
     }
     return { tier, solved: st.g.every(Boolean), used, givens: grid.filter(Boolean).length };
   }
 
-  /* ---------- difficulty bins ---------- */
-  /* easy: lots of clues, solvable by scanning alone (hidden singles)
-     medium: singles only, fewer clues
-     hard: needs locked candidates / pairs / triples
-     extreme: needs fish, wings or quads — but never guessing */
+  /* ---------- difficulty bins ----------
+     v2 (2026-11-29): every level moved up a notch — v1 Extreme (usually one
+     xy-wing) was too easy for an experienced solver.
+     easy: scanning alone (hidden singles), 32–35 clues
+     medium: needs locked candidates / pairs / triples
+     hard: needs fish, wings or quads
+     extreme: needs at least two advanced steps including a chain — never guessing */
+  const ENGINE = 2; // bump when bins change, so stale pregenerated puzzles are dropped
   function classify(gr, scanOnly) {
-    if (gr.tier <= 1 && gr.givens >= 36 && scanOnly) return 'easy';
-    if (gr.tier <= 1 && gr.givens <= 32) return 'medium';
-    if (gr.tier === 2 && gr.givens <= 30) return 'hard';
-    if (gr.tier === 3) return 'extreme';
+    const adv = ADVANCED.reduce((n, t) => n + (gr.used[t] || 0), 0);
+    if (gr.tier <= 1 && gr.givens >= 32 && scanOnly) return 'easy';
+    if (gr.tier === 2 && gr.givens <= 30) return 'medium';
+    if (gr.tier === 3 && gr.givens <= 28) return 'hard';
+    if (gr.tier === 4 && gr.givens <= 28 && adv >= 2) return 'extreme';
     return null;
   }
 
   // Make one puzzle of the requested level, or null if this attempt missed.
   function generate(level, rng) {
     const sol = fullGrid(rng);
-    const min = level === 'easy' ? 36 + ((rng() * 4) | 0)
-      : level === 'medium' ? 28 + ((rng() * 3) | 0) : 17;
+    const min = level === 'easy' ? 32 + ((rng() * 4) | 0) : 17;
     const p = carve(sol, rng, min);
     const gr = grade(p);
     const scan = level === 'easy' ? grade(p, { scanOnly: true }).solved : false;
@@ -425,7 +511,7 @@
   const api = {
     ROW, COL, BOX, UNITS, UNITS_OF, PEERS, bit, pc, digitsOf,
     mulberry32, hashString, shuffle, parse, stringify,
-    solve, fullGrid, carve, grade, classify, generate, transform, findHint,
+    solve, fullGrid, carve, grade, classify, generate, transform, findHint, ENGINE,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Sudoku = api;

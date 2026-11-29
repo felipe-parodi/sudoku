@@ -17,7 +17,16 @@ async function gameFlow() {
   let s = await st(p); const g = s.slots.free;
   ok(g && g.level === 'medium' && g.status === 'playing', 'new medium game created');
   const givens = [...g.puzzle].filter(c => c !== '.').length;
-  ok(givens >= 28 && givens <= 32, `medium has 28–32 givens (${givens})`);
+  ok(givens >= 17 && givens <= 30, `medium has ≤30 givens (${givens})`);
+
+  // timer: on by default; a frozen-page gap (iOS suspends JS without an event) isn't counted
+  ok((await p.textContent('#st-first .lbl')).trim() === 'Time', 'timer shown by default');
+  const e0 = (await st(p)).slots.free.elapsed;
+  await p.evaluate(() => { const real = performance.now.bind(performance); const jump = real() ; performance.now = () => real() + (real() - jump > 0 ? 600000 : 0); });
+  await p.waitForTimeout(1200);
+  const e1 = (await st(p)).slots.free.elapsed;
+  ok(e1 - e0 < 3000, `10-min freeze gap not counted (+${Math.round(e1 - e0)} ms)`);
+  ok(e1 - e0 > 0, 'clock still runs after the gap');
 
   // board fits the SE screen without scrolling
   const box = await p.$eval('#board', el => el.getBoundingClientRect().toJSON());

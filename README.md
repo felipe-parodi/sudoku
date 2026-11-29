@@ -14,9 +14,10 @@ Live: https://pipeparodi.com/sudoku/
 ## What's in it
 - **Easy / Medium / Hard / Extreme**, generated on the phone — every puzzle is new and
   has exactly one solution. Difficulty is graded by the techniques a person needs:
-  Easy = scanning only (hidden singles, 36–40 clues) · Medium = singles, 28–32 clues ·
-  Hard = locked candidates / pairs / triples · Extreme = X-wing, swordfish, XY/XYZ-wing,
-  quads — never guessing.
+  Easy = scanning only (hidden singles, 32–35 clues) · Medium = locked candidates /
+  pairs / triples · Hard = X-wing, swordfish, XY/XYZ-wing, quads · Extreme = two or more
+  advanced steps including an X-chain or XY-chain — never guessing. (v1.4 moved every
+  level up a notch; v1 Extreme was usually a single XY-wing.)
 - **Daily puzzle** — same puzzle on every phone that day (seeded by date); daily streak.
 - 3 mistakes = game over (second chance offered). A wrong number turns red, and so does
   the number it clashes with.
@@ -27,6 +28,8 @@ Live: https://pipeparodi.com/sudoku/
 - **Score** = numbers you placed × level points − 2× per mistake + finish bonus
   (15 cells' worth × speed vs. par × accuracy). Weekly points, win streaks, win rate,
   best/average times, recent games.
+- Timer on by default; counts only time in the app (stops on leaving, pause, sheets). If iOS
+  freezes the page without an event, the gap isn't counted (per-tick delta capped at 1 s).
 - Settings: mistake checking/limit, highlights, timer, light/dark/auto, backup/restore.
 
 ## Develop
